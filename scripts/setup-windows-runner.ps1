@@ -121,6 +121,29 @@ function Invoke-Quiet([scriptblock]$Command) {
     try { & $Command 2>$null } finally { $ErrorActionPreference = $saved }
 }
 
+# First non-empty line a program prints for <Arg> (stdout, else stderr); '' if it can't be run.
+# Not "& $Path $Arg": when the console's output encoding isn't the default (chcp 65001, the "Use
+# Unicode UTF-8" setting), Windows PowerShell 5.1 fails to start some programs, such as
+# win_bison.exe, with "StandardOutputEncoding is only supported when standard output is redirected".
+function Get-ToolVersion([string]$Path, [string]$Arg) {
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $Path, $Arg
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $err = $p.StandardError.ReadToEndAsync()
+        $out = $p.StandardOutput.ReadToEnd()
+        if (-not $p.WaitForExit(15000)) { $p.Kill(); return '' }
+        foreach ($text in @($out, $err.Result)) {
+            $line = $text -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1
+            if ($line) { return $line.Trim() }
+        }
+    } catch { }
+    ''
+}
+
 # Case-insensitive index of a folder in a list of PATH entries; -1 if absent.
 function Find-PathEntry([string[]]$Entries, [string]$Dir) {
     $want = [Environment]::ExpandEnvironmentVariables($Dir).TrimEnd('\')
@@ -214,7 +237,7 @@ function Assert-Chocolatey {
 function Assert-ChocoTool([string]$Name, [string]$Command, [string]$Package, [string]$VersionArg = '--version') {
     $cmd = Get-Command $Command -ErrorAction SilentlyContinue
     if ($cmd) {
-        $ver = (Invoke-Quiet { & $cmd.Source $VersionArg } | Where-Object { "$_".Trim() } | Select-Object -First 1) -as [string]
+        $ver = Get-ToolVersion $cmd.Source $VersionArg
         Add-Result $Name 'OK' ("$($cmd.Source) $ver".Trim())
         return
     }
