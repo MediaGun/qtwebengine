@@ -36,6 +36,9 @@ env:
   # The same on every platform. Only what the app uses is built (Qt WebEngine Core and Quick, Qt
   # Pdf and Pdf Quick), which also keeps the build shorter. Without extensions, Qt WebEngine 6.140
   # doesn't link (unresolved extensions::URLPatternSet, ...): patches/qtwebengine fixes that.
+  # patches/qtwebengine-chromium is applied to the Chromium submodule (src/3rdparty): Qt's fixup
+  # 26d52e30c4 for its broken ANGLE backport in 6.140.0 (QTBUG-152328, a crash in WebGL drawing on
+  # Windows). Already in Qt WebEngine 6.140.1: drop it when moving to that.
   build_options: >-
     -webengine-proprietary-codecs
     -webengine-pepper-plugins
@@ -147,6 +150,7 @@ jobs:
           cd qt/qtwebengine
           git submodule update --init --recursive --depth 1
           git apply ${{ github.workspace }}/patches/qtwebengine/*.patch
+          git -C src/3rdparty apply ${{ github.workspace }}/patches/qtwebengine-chromium/*.patch
 
       - name: Configure QtWebEngine
         run: |
@@ -287,6 +291,7 @@ jobs:
           git clone --depth 1 --branch ${{ env.qt_checkout_tag }} ${{ env.qtwebengine_repo }} .
           git submodule update --init --recursive --depth 1
           git apply (Get-ChildItem ${{ github.workspace }}\patches\qtwebengine\*.patch).FullName
+          git -C src/3rdparty apply (Get-ChildItem ${{ github.workspace }}\patches\qtwebengine-chromium\*.patch).FullName
 
       - name: Configure QtWebEngine
         shell: cmd
@@ -405,6 +410,7 @@ jobs:
           cd qt/qtwebengine
           git submodule update --init --recursive --depth 1
           git apply ${{ github.workspace }}/patches/qtwebengine/*.patch
+          git -C src/3rdparty apply ${{ github.workspace }}/patches/qtwebengine-chromium/*.patch
 
       - name: Configure QtWebEngine
         run: |
