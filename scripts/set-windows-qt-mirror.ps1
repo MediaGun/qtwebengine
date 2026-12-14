@@ -11,18 +11,23 @@
       2. checks that the mirror has Qt for Windows;
       3. sets AQT_CONFIG=<settings.ini> in the runner's .env, so every job gets it;
       4. restarts the runner service, which reads .env only when it starts.
-    Checksums are still taken from download.qt.io (trusted_mirrors), so archives are verified.
+    Checksums are still taken from download.qt.io (trusted_mirrors), so archives are verified,
+    unless -SkipChecksums: for machines where download.qt.io itself can't be reached ("Failed to
+    download checksum ... from mirrors '['https://download.qt.io']").
 
     Run in an administrator PowerShell:
       powershell -ExecutionPolicy Bypass -File .\set-windows-qt-mirror.ps1
       powershell -ExecutionPolicy Bypass -File .\set-windows-qt-mirror.ps1 -Mirror https://mirror.netcologne.de/qtproject
+      powershell -ExecutionPolicy Bypass -File .\set-windows-qt-mirror.ps1 -SkipChecksums
 #>
 param(
     [string]$Mirror = 'https://ftp.fau.de/qtproject',
     [string]$RunnerDir = 'D:\actions-runner',
     [string]$ConfigPath = 'D:\aqt\settings.ini',
     # The aqtinstall commit the workflow installs (aqt_source in build.yaml).
-    [string]$AqtCommit = '5a49f2b391ae8ee1d3c0dd87f8b33c1d49a4deb7'
+    [string]$AqtCommit = '5a49f2b391ae8ee1d3c0dd87f8b33c1d49a4deb7',
+    # Don't verify archives against download.qt.io's .sha256 files (only download.qt.io has them).
+    [switch]$SkipChecksums
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -37,6 +42,11 @@ if ($ini -notmatch '(?m)^baseurl : .*$') { throw 'baseurl not found in the defau
 $ini = $ini -replace '(?m)^baseurl : .*$', "baseurl : $Mirror"
 # Also keep the mirror that failed out of aqt's fallbacks.
 $ini = $ini -replace '(?m)^(blacklist :\r?\n)', "`$1    https://qt-mirror.dannhauer.de`n"
+if ($SkipChecksums) {
+    if ($ini -notmatch '(?m)^INSECURE_NOT_FOR_PRODUCTION_ignore_hash : .*$') { throw 'ignore_hash not found in the default settings.ini' }
+    $ini = $ini -replace '(?m)^INSECURE_NOT_FOR_PRODUCTION_ignore_hash : .*$', 'INSECURE_NOT_FOR_PRODUCTION_ignore_hash : True'
+    Write-Warning 'Checksums off: Qt archives are not verified against download.qt.io.'
+}
 New-Item -ItemType Directory -Force (Split-Path $ConfigPath) | Out-Null
 [IO.File]::WriteAllText($ConfigPath, $ini, (New-Object Text.UTF8Encoding $false))
 Write-Host "Wrote $ConfigPath (baseurl : $Mirror)"
