@@ -67,6 +67,6 @@ if ($svc) {
     Restart-Service $svc.Name -Force
     Write-Host "Restarted $($svc.Name)"
 } else {
-    Write-Warning "No runner service for $RunnerDir: restart the runner yourself (run.cmd) so it reads .env"
+    Write-Warning "No runner service for ${RunnerDir}: restart the runner yourself (run.cmd) so it reads .env"
 }
 Write-Host 'Done. Re-run the failed jobs: gh run rerun 49288091399 --failed'
