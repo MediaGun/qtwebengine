@@ -21,24 +21,25 @@ permissions:
   packages: write
 
 env:
-  qt_version: 6.12.0
+  qt_version: 6.12.1
   # aqtinstall 3.3.0, the latest release, can't install Qt 6.11+ on Windows ("Failed to locate XML
   # data for Qt version"): it doesn't know the per-architecture repository folders. Its master
   # does; pinned to a commit until a release has it.
   aqt_source: git+https://github.com/miurahr/aqtinstall.git@5a49f2b391ae8ee1d3c0dd87f8b33c1d49a4deb7
-  # Since Qt 6.12, Qt WebEngine is versioned on its own (Chromium 140 -> 6.140.0), and it isn't in
-  # qt5's v6.12.0 any more: Qt 6.12.0 ships Qt WebEngine and Qt Pdf 6.140.0. This is its release
-  # branch (the 6.8 build used the 6.8.0 branch the same way).
-  qt_checkout_tag: 6.140.0
+  # Since Qt 6.12, Qt WebEngine is versioned on its own (Chromium 140 -> 6.140.x), and it isn't in
+  # qt5's v6.12.x any more: Qt 6.12.1 ships Qt WebEngine and Qt Pdf 6.140.1, whose dependencies.yaml
+  # pins qtdeclarative v6.12.1. This is its release branch, the same commit as the tag v6.140.1 (the
+  # 6.8 build used the 6.8.0 branch the same way).
+  qt_checkout_tag: 6.140.1
   # Qt's GitHub mirror: faster and more reliable from GitHub's runners than code.qt.io. The
   # Chromium submodule's URL is relative, so it comes from the mirror too.
   qtwebengine_repo: https://github.com/qt/qtwebengine.git
   # The same on every platform. Only what the app uses is built (Qt WebEngine Core and Quick, Qt
   # Pdf and Pdf Quick), which also keeps the build shorter. Without extensions, Qt WebEngine 6.140
   # doesn't link (unresolved extensions::URLPatternSet, ...): patches/qtwebengine fixes that.
-  # patches/qtwebengine-chromium is applied to the Chromium submodule (src/3rdparty): Qt's fixup
-  # 26d52e30c4 for its broken ANGLE backport in 6.140.0 (QTBUG-152328, a crash in WebGL drawing on
-  # Windows). Already in Qt WebEngine 6.140.1: drop it when moving to that.
+  # patches/qtwebengine-chromium, if it holds any patches, is applied to the Chromium submodule
+  # (src/3rdparty). Empty since 6.140.1: its Chromium already has Qt's fixup 26d52e30c4 for the
+  # broken ANGLE backport in 6.140.0 (QTBUG-152328), which the 6.12.0-1 build patched in.
   build_options: >-
     -webengine-proprietary-codecs
     -webengine-pepper-plugins
@@ -150,7 +151,9 @@ jobs:
           cd qt/qtwebengine
           git submodule update --init --recursive --depth 1
           git apply ${{ github.workspace }}/patches/qtwebengine/*.patch
-          git -C src/3rdparty apply ${{ github.workspace }}/patches/qtwebengine-chromium/*.patch
+          shopt -s nullglob
+          chromium_patches=(${{ github.workspace }}/patches/qtwebengine-chromium/*.patch)
+          if [ ${#chromium_patches[@]} -gt 0 ]; then git -C src/3rdparty apply "${chromium_patches[@]}"; fi
 
       - name: Configure QtWebEngine
         run: |
@@ -291,7 +294,8 @@ jobs:
           git clone --depth 1 --branch ${{ env.qt_checkout_tag }} ${{ env.qtwebengine_repo }} .
           git submodule update --init --recursive --depth 1
           git apply (Get-ChildItem ${{ github.workspace }}\patches\qtwebengine\*.patch).FullName
-          git -C src/3rdparty apply (Get-ChildItem ${{ github.workspace }}\patches\qtwebengine-chromium\*.patch).FullName
+          $chromiumPatches = Get-ChildItem ${{ github.workspace }}\patches\qtwebengine-chromium\*.patch
+          if ($chromiumPatches) { git -C src/3rdparty apply $chromiumPatches.FullName }
 
       - name: Configure QtWebEngine
         shell: cmd
@@ -410,7 +414,9 @@ jobs:
           cd qt/qtwebengine
           git submodule update --init --recursive --depth 1
           git apply ${{ github.workspace }}/patches/qtwebengine/*.patch
-          git -C src/3rdparty apply ${{ github.workspace }}/patches/qtwebengine-chromium/*.patch
+          shopt -s nullglob
+          chromium_patches=(${{ github.workspace }}/patches/qtwebengine-chromium/*.patch)
+          if [ ${#chromium_patches[@]} -gt 0 ]; then git -C src/3rdparty apply "${chromium_patches[@]}"; fi
 
       - name: Configure QtWebEngine
         run: |
@@ -458,7 +464,7 @@ jobs:
           path: ${{ env.symbols_dir }}
           if-no-files-found: error
 
-  # On a tag (e.g. v6.140.0): a GitHub release with one zip per platform, laid out as the app's
+  # On a tag (e.g. v6.12.1): a GitHub release with one zip per platform, laid out as the app's
   # build.yaml downloads them: qtwebengine-windows.zip has the install folder's contents, to be
   # extracted into Qt; the Linux and macOS zips hold qtwebengine.tar, which keeps the symlinks.
   release:
