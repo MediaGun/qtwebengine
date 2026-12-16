@@ -1,6 +1,6 @@
 # Preparing a self-hosted Windows runner for the Qt WebEngine build
 
-What a self-hosted Windows machine needs to run the "Build for Windows" job of `.github/workflows/build.yaml`: Qt WebEngine and Qt Pdf 6.140.0 for Qt 6.12.0.
+What a self-hosted Windows machine needs to run the "Build for Windows" job of `.github/workflows/build.yaml`: Qt WebEngine and Qt Pdf 6.140.1 for Qt 6.12.1.
 
 Sources:
 - the GitHub-hosted `windows-2022` image, which the job uses today ([Windows2022-Readme.md](https://github.com/actions/runner-images/blob/main/images/windows/Windows2022-Readme.md), image 20261101.353.1);
@@ -56,7 +56,7 @@ Nothing to install here: the job's actions fetch these on every run. The machine
 | Node.js 20 | `actions/setup-node` | 20 |
 | CMake 3.31.6 | `jwlawson/actions-setup-cmake` | 3.25 for Qt 6.12 |
 | Ninja | `seanmiddleditch/gha-setup-ninja` | |
-| Qt 6.12.0 `msvc2022_64` with Qt Shader Tools | `jurplel/install-qt-action`, through aqtinstall | |
+| Qt 6.12.1 `msvc2022_64` with Qt Shader Tools | `jurplel/install-qt-action`, through aqtinstall | |
 | sccache | `hendrikmuhs/ccache-action` | |
 | `html5lib` | `pip install` in the job | |
 
