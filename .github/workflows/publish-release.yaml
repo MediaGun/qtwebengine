@@ -7,6 +7,10 @@ run-name: Publish ${{ inputs.tag }} from run ${{ inputs.run_id }}
 #
 #   gh workflow run publish-release.yaml -f run_id=<run id> -f tag=v6.12.0
 #
+# macos_run_id takes the macOS zips from another run, e.g. when only the macOS job of run_id failed:
+#
+#   gh workflow run publish-release.yaml -f run_id=<run id> -f macos_run_id=<other run id> -f tag=v6.12.0-1
+#
 # The tag is created on the run's commit. A tag created with GITHUB_TOKEN doesn't start workflows,
 # so this doesn't start a "Build library" run of the tag.
 
@@ -14,8 +18,11 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: ID of a successful "Build library" run (from its URL)
+        description: ID of a finished "Build library" run (from its URL)
         required: true
+      macos_run_id:
+        description: Optional ID of another "Build library" run to take the macOS zips from
+        required: false
       tag:
         description: Release tag to create, e.g. v6.12.0
         required: true
@@ -38,31 +45,58 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ inputs.run_id }}
+      MACOS_RUN_ID: ${{ inputs.macos_run_id || inputs.run_id }}
       TAG: ${{ inputs.tag }}
 
     steps:
-      - name: Check the build run
+      - name: Check the build runs
         id: run
         run: |
-          # .path, not .name: .name is the run's run-name ("Build library by <actor>").
-          read -r path conclusion sha < <(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
-            --jq '"\(.path) \(.conclusion) \(.head_sha)"')
-          echo "Run $RUN_ID: $path, $conclusion, commit $sha"
-          if [ "$path" != .github/workflows/build.yaml ] || [ "$conclusion" != success ]; then
-            echo "::error::Run $RUN_ID isn't a successful \"Build library\" run."
-            exit 1
-          fi
+          # Checks that run $1 is a finished "Build library" run that still has the artifacts
+          # qtwebengine-$2 and qtwebengine-$2-symbols.
+          check() {
+            local run=$1 platform=$2 path status sha names a
+            # .path, not .name: .name is the run's run-name ("Build library by <actor>").
+            read -r path status sha < <(gh api "repos/$GH_REPO/actions/runs/$run" \
+              --jq '"\(.path) \(.status) \(.head_sha)"')
+            echo "Run $run ($platform): $path, $status, commit $sha"
+            if [ "$path" != .github/workflows/build.yaml ] || [ "$status" != completed ]; then
+              echo "::error::Run $run isn't a finished \"Build library\" run."
+              exit 1
+            fi
+            names=$(gh api --paginate "repos/$GH_REPO/actions/runs/$run/artifacts" \
+              --jq '.artifacts[] | select(.expired | not) | .name')
+            for a in "qtwebengine-$platform" "qtwebengine-$platform-symbols"; do
+              if ! grep -qx "$a" <<< "$names"; then
+                echo "::error::Run $run has no artifact $a."
+                exit 1
+              fi
+            done
+            echo "${platform}_sha=$sha" >> "$GITHUB_OUTPUT"
+          }
+          check "$RUN_ID" linux
+          check "$RUN_ID" windows
+          check "$MACOS_RUN_ID" macos
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists."
             exit 1
           fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
+          pattern: ${{ inputs.macos_run_id && 'qtwebengine-{linux,windows}*' || 'qtwebengine-*' }}
+          path: artifacts
+
+      - name: Download macOS artifacts
+        if: inputs.macos_run_id
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.macos_run_id }}
+          github-token: ${{ github.token }}
+          pattern: qtwebengine-macos*
           path: artifacts
 
       - name: Package
@@ -76,14 +110,21 @@ jobs:
 
       - name: Create GitHub release
         env:
-          SHA: ${{ steps.run.outputs.sha }}
+          SHA: ${{ steps.run.outputs.linux_sha }}
+          MACOS_SHA: ${{ steps.run.outputs.macos_sha }}
           QT_VERSION: ${{ inputs.qt_version }}
           WEBENGINE_VERSION: ${{ inputs.qt_checkout_tag }}
         run: |
+          built_by="Built by run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$RUN_ID."
+          if [ "$MACOS_RUN_ID" != "$RUN_ID" ]; then
+            built_by="Linux and Windows built by run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$RUN_ID (commit $SHA).
+          macOS built by run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$MACOS_RUN_ID (commit $MACOS_SHA)."
+          fi
+          # If the tag exists, the release uses it and --target is ignored.
           gh release create "$TAG" qtwebengine-*.zip \
             --target "$SHA" \
             --title "Qt WebEngine $WEBENGINE_VERSION for Qt $QT_VERSION ($TAG)" \
             --notes "Qt WebEngine and Qt Pdf $WEBENGINE_VERSION, built against Qt $QT_VERSION for Linux, Windows and macOS (RelWithDebInfo).
           The \`-symbols\` zips hold the debug symbols (PDB, .debug, dSYM) for symbolicating crash reports; the app doesn't ship them.
 
-          Built by run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$RUN_ID."
+          $built_by"
